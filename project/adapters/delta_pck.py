@@ -8,8 +8,8 @@ from pathlib import Path
 
 from project.adapters.funeral import inspect_pck
 
-SOURCE = '1f6c5b283eb08f3cbc2970c614e1a46323c7b9b2251f30220c83e54681eb6d16'
-RESULT = '7dfa75f565eea6f4dca6a72e499f778c394fd2580b76bc8bfbe17159f14e3fb1'
+SOURCE = '755d0ceb28e51bc16f0543bee8c29cdc0bd8f90c6f8cc20f3c2b6d3f265e8097'
+RESULT = '2fd0e42811826db2116736cc9cbeba4bbf6abdc62a67c0335394ccf47d648aeb'
 
 
 def sha(path):

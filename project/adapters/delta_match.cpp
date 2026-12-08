@@ -1,4 +1,4 @@
-// Exhaustive COPY/ADD matcher for 64-byte substrings; build: c++ -O3 -std=c++17.
+// Exhaustive COPY/ADD matcher for 64-byte substrings; build: c++ -O3 -std=c++17 (Windows: cl /O2 /std:c++17 /EHsc /utf-8).
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -9,13 +9,24 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
+#endif
 using U64=uint64_t; using U32=uint32_t;
 constexpr U32 NONE=0xffffffffu; constexpr U64 B=257;
+#ifdef _WIN32
+// argv arrives in the ANSI code page (as do the ifstream/ofstream paths below), so open with CreateFileA.
+struct Map { HANDLE file, mapping; size_t size; const unsigned char* p; Map(const char* path){file=CreateFileA(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);LARGE_INTEGER st{};if(file==INVALID_HANDLE_VALUE||!GetFileSizeEx(file,&st)||st.QuadPart<=0)throw std::runtime_error("파일 열기 실패");size=size_t(st.QuadPart);mapping=CreateFileMappingW(file,nullptr,PAGE_READONLY,0,0,nullptr);if(!mapping)throw std::runtime_error("mmap 실패");p=(const unsigned char*)MapViewOfFile(mapping,FILE_MAP_READ,0,0,0);if(!p)throw std::runtime_error("mmap 실패");} ~Map(){UnmapViewOfFile(p);CloseHandle(mapping);CloseHandle(file);} };
+#else
 struct Map { int fd; size_t size; const unsigned char* p; Map(const char* path){fd=open(path,O_RDONLY);struct stat st{};if(fd<0||fstat(fd,&st)||st.st_size<=0)throw std::runtime_error("파일 열기 실패");size=st.st_size;p=(const unsigned char*)mmap(nullptr,size,PROT_READ,MAP_PRIVATE,fd,0);if(p==MAP_FAILED)throw std::runtime_error("mmap 실패");} ~Map(){munmap((void*)p,size);close(fd);} };
+#endif
 struct Rec {uint8_t kind,category;U64 pos,len,src; U32 begin;};
 struct Node { U32 target,next,match; };
 struct Slot { U64 hash; U32 head,remaining; };

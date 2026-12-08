@@ -12,13 +12,26 @@ import subprocess
 import sys
 import tempfile
 
+try:
+    from project.adapters import windows_run
+except ImportError:  # run as a script from project/adapters
+    import windows_run
+
 
 ROOT = Path(__file__).resolve().parent
 WORKER = ROOT / 'scene_node_localize.gd'
 INSPECTOR_SHA256 = '7ead99c82e425e95305cbe3f2e66187a8cb31875d16b4bd96650fdc5e29a1848'
-PCK_READER_SHA256 = '0f15759099bf341210b5d86a930535ca9d331b7a09950ac10da475b56b94acb1'
+PCK_READER_SHA256 = 'd6039e0d01316ac8a9c3d051be05b2f45aa8227a7225f9b24f9fae7c1a6036f2'
 SAVER_SHA256 = 'bba839ed5c1c115850db991d242b760b0eaa700ae864d1e51c729d08531de917'
 OFFICIAL_SHA256 = '54215149d52efb1d653a3dec39d0993587bdf5daa2c56e787b5ee88417fb1339'
+
+
+def engine_hashes():
+    """(custom saver, official Godot) pins; Windows builds are pinned in project/toolchain.json."""
+    if windows_run.IS_WINDOWS:
+        return windows_run.pin('scene_saver_sha256'), windows_run.pin('godot_official_sha256')
+    return SAVER_SHA256, OFFICIAL_SHA256
+
 FLAG_MASK = (1 << 24) - 1
 PROPERTY_NAME_MASK = (1 << 30) - 1
 MAX_SCENE_BYTES = 64 * 1024 * 1024
@@ -310,6 +323,17 @@ def bundled_variants(inspector, original):
 
 
 def run_engine(engine, project, pck, work, mode):
+    if windows_run.IS_WINDOWS:
+        mounts = {'/source/original.pck': pck, '/project': project, '/tool/worker.gd': WORKER,
+                  '/engine/godot': engine, '/work': work}
+        try:
+            result = windows_run.run('/engine/godot', ['--headless', '--path', '/project', '--script', '/tool/worker.gd', '--', mode],
+                                     mounts, '/project', 50, extra_env={'KLF_SOURCE_PCK': Path(pck).as_posix()})
+        except subprocess.TimeoutExpired as exc:
+            raise SceneNodeError('engine timeout') from exc
+        if result.returncode or 'ERROR:' in result.stdout or 'WARNING:' in result.stdout:
+            raise SceneNodeError('engine ' + mode + ' failed or logged a diagnostic')
+        return
     command = [shutil.which('bwrap'), '--unshare-all', '--uid', '0', '--gid', '0', '--die-with-parent', '--clearenv',
                '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib',
                '--symlink', 'usr/lib', '/lib64', '--ro-bind', '/etc', '/etc', '--proc', '/proc', '--dev', '/dev',
@@ -345,7 +369,11 @@ def apply(args):
     plan_bytes = plan_path.read_bytes()
     plan = json.loads(plan_bytes.decode('utf-8'), object_pairs_hook=object_pairs)
     validate_plan(plan)
-    if not shutil.which('bwrap') or sha_file(saver) != SAVER_SHA256 or sha_file(official) != OFFICIAL_SHA256:
+    try:
+        saver_sha, official_sha = engine_hashes()
+    except windows_run.PinError as exc:
+        raise SceneNodeError(str(exc)) from exc
+    if (not windows_run.IS_WINDOWS and not shutil.which('bwrap')) or sha_file(saver) != saver_sha or sha_file(official) != official_sha:
         raise SceneNodeError('unsupported engine or isolation tool')
     project_files = project_hashes(project)
     worker_hash = sha_file(WORKER)
@@ -363,12 +391,12 @@ def apply(args):
         config = dict(plan)
         config['root_id'] = root_id
         config_path = work / 'config.json'
-        config_path.write_text(json.dumps(config, ensure_ascii=False))
+        config_path.write_text(json.dumps(config, ensure_ascii=False), encoding='utf-8')
         initial_config_hash = sha_file(config_path)
         run_engine(official, project, pck, work, 'inspect')
         if sha_file(config_path) != initial_config_hash:
             raise SceneNodeError('inspection config changed')
-        dump = json.loads((work / 'inspection.json').read_text())
+        dump = json.loads((work / 'inspection.json').read_text(encoding='utf-8'))
         scene = dump['scene']
         edits = analyze_bundle(scene, plan['changes'])
         if len(raw_variants) != len(scene['variant_types']):
@@ -382,7 +410,7 @@ def apply(args):
                            (('dict_value', variant_key), ('array', edit['variant_index'])),
                            edit['original'], edit['replacement']))
         config['edits'] = edits
-        config_path.write_text(json.dumps(config, ensure_ascii=False))
+        config_path.write_text(json.dumps(config, ensure_ascii=False), encoding='utf-8')
         config_hash = sha_file(config_path)
         run_engine(saver, project, pck, work, 'build')
         candidate_path = work / 'candidate.scn'
@@ -394,7 +422,7 @@ def apply(args):
         if (sha_file(candidate_path) != hashlib.sha256(candidate).hexdigest() or sha_file(config_path) != config_hash
                 or sha_file(pck) != plan['pack_sha256'] or sha_file(plan_path) != hashlib.sha256(plan_bytes).hexdigest()
                 or project_hashes(project) != project_files or sha_file(WORKER) != worker_hash
-                or sha_file(saver) != SAVER_SHA256 or sha_file(official) != OFFICIAL_SHA256
+                or sha_file(saver) != saver_sha or sha_file(official) != official_sha
                 or sha_file(ROOT / 'rsrc_inspect.py') != INSPECTOR_SHA256
                 or sha_file(ROOT / 'funeral.py') != PCK_READER_SHA256):
             raise SceneNodeError('input or candidate changed during processing')
@@ -409,8 +437,9 @@ def apply(args):
                                 for edit in edits],
                   'worker_sha256': worker_hash, 'inspector_sha256': INSPECTOR_SHA256,
                   'pck_reader_sha256': PCK_READER_SHA256, 'dependencies': len(dump['dependencies']),
-                  'save_engine_sha256': SAVER_SHA256, 'reload_engine_sha256': OFFICIAL_SHA256,
-                  'limitations': 'No game UI, font, player state, PCK integration or Windows validation.'}
+                  'save_engine_sha256': saver_sha, 'reload_engine_sha256': official_sha,
+                  'limitations': 'No game UI, font, player state, PCK integration or Windows validation.'
+                                 + (' ' + windows_run.ISOLATION_LIMITATION if windows_run.IS_WINDOWS else '')}
         check_output_parent(output)
         output.mkdir()
         with (output / 'verification.json').open('x', encoding='utf-8') as stream:

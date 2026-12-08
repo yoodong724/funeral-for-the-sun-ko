@@ -823,6 +823,20 @@ def _build_command(args):
             "XDG_DATA_HOME": str((home / "data").resolve()),
             "XDG_CACHE_HOME": str((home / "cache").resolve()),
         }
+        if os.name == "nt":
+            # Windows programs need SystemRoot; GDRE's profile goes to APPDATA/LOCALAPPDATA, not XDG.
+            system_root = os.environ.get("SystemRoot", r"C:\Windows")
+            env.update({
+                "SystemRoot": system_root,
+                "PATH": system_root + r"\System32;" + system_root,
+                "USERPROFILE": str(home.resolve()),
+                "APPDATA": str((home / "config").resolve()),
+                "LOCALAPPDATA": str((home / "data").resolve()),
+                "TEMP": str((home / "cache").resolve()),
+                "TMP": str((home / "cache").resolve()),
+            })
+            for name in ("config", "data", "cache"):
+                (home / name).mkdir()
         with (stage / "gdre.log").open("x", encoding="utf-8") as log:
             result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, env=env, check=False)
         if result.returncode != 0:

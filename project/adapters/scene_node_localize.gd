@@ -6,6 +6,18 @@ func fail(reason: String) -> void:
     printerr("SCENE_NODE_FAILED: ", reason)
     quit(1)
 
+# bubblewrap mounts /work and /source/original.pck; on Windows the supervisor passes the real paths.
+func work_path(name: String) -> String:
+    var work: String = "/work"
+    if OS.has_environment("KLF_WORK"):
+        work = OS.get_environment("KLF_WORK")
+    return work + "/" + name
+
+func source_pack() -> String:
+    if OS.has_environment("KLF_SOURCE_PCK"):
+        return OS.get_environment("KLF_SOURCE_PCK")
+    return "/source/original.pck"
+
 func source_path_matches(logical_path: String, binary_path: String) -> bool:
     var remaps = ProjectSettings.get_setting("path_remap/remapped_paths", PackedStringArray())
     if not remaps is Array and not remaps is PackedStringArray:
@@ -101,14 +113,14 @@ func _initialize() -> void:
     if arguments.size() != 1 or arguments[0] not in ["inspect", "build", "reload"]:
         fail("mode")
         return
-    var config = JSON.parse_string(FileAccess.get_file_as_string("/work/config.json"))
+    var config = JSON.parse_string(FileAccess.get_file_as_string(work_path("config.json")))
     if not config is Dictionary:
         fail("config")
         return
     if FileAccess.file_exists(config.logical_path) or FileAccess.file_exists(config.binary_path) or FileAccess.file_exists(config.logical_path + ".remap"):
         fail("project shadows source")
         return
-    if not ProjectSettings.load_resource_pack("/source/original.pck", false):
+    if not ProjectSettings.load_resource_pack(source_pack(), false):
         fail("pack load")
         return
     if not source_path_matches(config.logical_path, config.binary_path):
@@ -130,7 +142,7 @@ func _initialize() -> void:
         if state.is_empty():
             fail("bundle")
             return
-        var output := FileAccess.open("/work/inspection.json", FileAccess.WRITE)
+        var output := FileAccess.open(work_path("inspection.json"), FileAccess.WRITE)
         if output == null:
             fail("inspection output")
             return
@@ -162,16 +174,16 @@ func _initialize() -> void:
         if not scene.is_built_in() or not scene.resource_path.is_empty() or scene.resource_scene_unique_id != config.root_id.trim_prefix("local://"):
             fail("root identity")
             return
-        if ResourceSaver.save(scene, "/work/candidate.scn") != OK:
+        if ResourceSaver.save(scene, work_path("candidate.scn")) != OK:
             fail("save")
             return
         quit(0)
         return
-    var candidate = ResourceLoader.load("/work/candidate.scn", "", ResourceLoader.CACHE_MODE_IGNORE_DEEP)
+    var candidate = ResourceLoader.load(work_path("candidate.scn"), "", ResourceLoader.CACHE_MODE_IGNORE_DEEP)
     if not candidate is PackedScene or not check_units(candidate, config.changes, true):
         fail("candidate reload")
         return
-    if dependencies != ResourceLoader.get_dependencies("/work/candidate.scn"):
+    if dependencies != ResourceLoader.get_dependencies(work_path("candidate.scn")):
         fail("dependency change")
         return
     quit(0)

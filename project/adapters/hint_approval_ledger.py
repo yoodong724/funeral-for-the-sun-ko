@@ -50,8 +50,8 @@ def _batch(root, snapshot, num, batch):
     _checked_files(root,paths)
     folder = root / prefix
     inputs = parallel.load_inputs(folder / 'catalog.json', root / 'project/canonical/c002', folder / 'plan.json')
-    report = json.loads((folder / 'merge-report.json').read_text())
-    stored = json.loads((folder / 'merged-reviewed.json').read_text())
+    report = json.loads((folder / 'merge-report.json').read_text(encoding='utf-8'))
+    stored = json.loads((folder / 'merged-reviewed.json').read_text(encoding='utf-8'))
     if (not report.get('ok') or not report.get('passed') or not report.get('merged_output_written')
             or report.get('plan_revision') != revision(inputs.plan)
             or report.get('source_revision') != inputs.catalog['source_revision']
@@ -68,7 +68,7 @@ def _batch(root, snapshot, num, batch):
         raise LedgerError('병합 결과 재계산 불일치: ' + batch)
     units={u['id']:u for u in inputs.catalog['units']}
     translations={x['id']:x for x in stored['translations']}
-    locs=json.loads((root / 'scratch/batches' / ('t5-b'+num+'-001') / 'locations.local.json').read_text())
+    locs=json.loads((root / 'scratch/batches' / ('t5-b'+num+'-001') / 'locations.local.json').read_text(encoding='utf-8'))
     if len(locs) != len(units) or {x['unit_id'] for x in locs} != set(units):
         raise LedgerError('위치 및 배정 범위 불일치: ' + batch)
     entries={}
@@ -82,8 +82,8 @@ def _batch(root, snapshot, num, batch):
         entries.setdefault(loc['physical'],[]).append({'resource_id':loc['resource_id'],
             'property':prop,'path':[],'original':unit['source'],'replacement':tr['target']})
     if num == '255':
-        old=json.loads((root/'scratch/batches/t5-b255-001/results/hint-display-001.json').read_text())
-        new=json.loads((root/'scratch/batches/t5-b255-fix-001/results/hint-display-001.json').read_text())
+        old=json.loads((root/'scratch/batches/t5-b255-001/results/hint-display-001.json').read_text(encoding='utf-8'))
+        new=json.loads((root/'scratch/batches/t5-b255-fix-001/results/hint-display-001.json').read_text(encoding='utf-8'))
         oldmap={x['id']:x for x in old['translations']}; newmap={x['id']:x for x in new['translations']}
         if set(oldmap)!=set(newmap) or [k for k in oldmap if oldmap[k]!=newmap[k]] != ['u_fcfa125f27171be39e44d7d7']:
             raise LedgerError('b255 검수 후 수정 범위 불일치')

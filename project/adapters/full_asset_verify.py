@@ -14,7 +14,7 @@ import struct
 import subprocess
 import tempfile
 
-from project.adapters import funeral, script_localize
+from project.adapters import funeral, script_localize, windows_run
 
 MAP = '.godot/imported/mapfin.png-30a72a6618e56d0d6eab4bbad3142439.ctex'
 FONTS = (
@@ -136,6 +136,9 @@ def inspect_map_container(data):
 
 _DECODE = '''extends SceneTree
 func _initialize() -> void:
+ var work: String = "/work"
+ if OS.has_environment("KLF_WORK"):
+  work = OS.get_environment("KLF_WORK")
  for name in ["original", "candidate"]:
   var tex := ResourceLoader.load("res://" + name + ".ctex", "", ResourceLoader.CACHE_MODE_IGNORE) as CompressedTexture2D
   if tex == null:
@@ -149,7 +152,7 @@ func _initialize() -> void:
   var raw := img.get_data()
   if raw.size() != 1587 * 941 * 4:
    printerr("UNSUPPORTED_RGBA"); quit(1); return
-  var file := FileAccess.open("/work/" + name + ".rgba", FileAccess.WRITE)
+  var file := FileAccess.open(work + "/" + name + ".rgba", FileAccess.WRITE)
   if file == null:
    printerr("OUTPUT_FAILED"); quit(1); return
   file.store_buffer(raw)
@@ -161,27 +164,39 @@ func _initialize() -> void:
 
 def decode_map(original, candidate, godot):
     """Use the pinned official decoder against the actual PCK entry bytes."""
-    if not shutil.which('bwrap') or not Path(godot).is_file() or script_localize.sha_file(Path(godot)) != GODOT_SHA:
+    try:
+        expected = windows_run.pin('godot_official_sha256') if windows_run.IS_WINDOWS else GODOT_SHA
+    except windows_run.PinError as exc:
+        raise UnsupportedFormat(str(exc)) from exc
+    if ((not windows_run.IS_WINDOWS and not shutil.which('bwrap')) or not Path(godot).is_file()
+            or script_localize.sha_file(Path(godot)) != expected):
         raise UnsupportedFormat('pinned Godot or sandbox unavailable')
     with tempfile.TemporaryDirectory(prefix='asset-verify-') as tmp:
         root = Path(tmp)
-        (root / 'project.godot').write_text('config_version=5\n[application]\nconfig/name="AssetVerify"\n')
-        (root / 'decode.gd').write_text(_DECODE)
+        (root / 'project.godot').write_text('config_version=5\n[application]\nconfig/name="AssetVerify"\n', encoding='utf-8')
+        (root / 'decode.gd').write_text(_DECODE, encoding='utf-8')
         (root / 'original.ctex').write_bytes(original)
         (root / 'candidate.ctex').write_bytes(candidate)
-        command = [shutil.which('bwrap'), '--unshare-all', '--uid', '0', '--gid', '0', '--die-with-parent',
-                   '--clearenv', '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin',
-                   '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib', '/lib64', '--ro-bind', '/etc', '/etc',
-                   '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--tmpfs', '/private',
-                   '--bind', str(root), '/work', '--ro-bind', str(Path(godot).resolve()), '/godot',
-                   '--setenv', 'HOME', '/private', '--setenv', 'XDG_DATA_HOME', '/private/data',
-                   '--setenv', 'XDG_CONFIG_HOME', '/private/config', '--setenv', 'XDG_CACHE_HOME', '/private/cache',
-                   '--setenv', 'LANG', 'C.UTF-8', '--setenv', 'PATH', '/usr/bin:/bin', '--chdir', '/work',
-                   '/godot', '--headless', '--path', '/work', '--script', 'res://decode.gd']
-        try:
-            run = subprocess.run(command, capture_output=True, text=True, timeout=60)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise UnsupportedFormat('isolated decoder unavailable or timed out') from exc
+        if windows_run.IS_WINDOWS:
+            try:
+                run = windows_run.run('/godot', ['--headless', '--path', '/work', '--script', 'res://decode.gd'],
+                                      {'/work': root, '/godot': Path(godot).resolve()}, '/work', 60, merge_stderr=False)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise UnsupportedFormat('decoder unavailable or timed out') from exc
+        else:
+            command = [shutil.which('bwrap'), '--unshare-all', '--uid', '0', '--gid', '0', '--die-with-parent',
+                       '--clearenv', '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin',
+                       '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib', '/lib64', '--ro-bind', '/etc', '/etc',
+                       '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--tmpfs', '/private',
+                       '--bind', str(root), '/work', '--ro-bind', str(Path(godot).resolve()), '/godot',
+                       '--setenv', 'HOME', '/private', '--setenv', 'XDG_DATA_HOME', '/private/data',
+                       '--setenv', 'XDG_CONFIG_HOME', '/private/config', '--setenv', 'XDG_CACHE_HOME', '/private/cache',
+                       '--setenv', 'LANG', 'C.UTF-8', '--setenv', 'PATH', '/usr/bin:/bin', '--chdir', '/work',
+                       '/godot', '--headless', '--path', '/work', '--script', 'res://decode.gd']
+            try:
+                run = subprocess.run(command, capture_output=True, text=True, timeout=60)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise UnsupportedFormat('isolated decoder unavailable or timed out') from exc
         if run.returncode or 'ERROR:' in run.stdout or 'ERROR:' in run.stderr or 'ASSET_DECODE_OK' not in run.stdout:
             raise UnsupportedFormat('official decoder could not safely decode both textures')
         paths = [root / 'original.rgba', root / 'candidate.rgba']

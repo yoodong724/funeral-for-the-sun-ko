@@ -21,6 +21,11 @@ import sys
 import tempfile
 import tokenize
 
+try:
+    from project.adapters import windows_run
+except ImportError:  # run as a script from project/adapters
+    import windows_run
+
 
 GDRE_HASHES = {
     'gdre_tools.x86_64': 'b6f75a4509af3f23f963b6d8533b6c4627714fd786d1dfc343649bac135f670b',
@@ -28,19 +33,34 @@ GDRE_HASHES = {
     'libGodotMonoDecompNativeAOT.so': '7b1f00efe8f4d5adfb6bbcc60c169ec7ba6bf0392917524c7c9dc6830af2e6c6',
 }
 PROBE_SHA256 = 'e63a1030a7e37eaa3bd0240ecb27bffdd23b61c600e69e1fbf7755060dc2bb1e'
+# Windows builds: gdre_tools.exe/gdre_tools.pck and a Windows build of the token probe,
+# pinned in project/toolchain.json windows.gdre_files / windows.token_probe_sha256.
+GDRE_EXECUTABLE = 'gdre_tools.exe' if windows_run.IS_WINDOWS else 'gdre_tools.x86_64'
+GDRE_VIRTUAL = '/gdre/' + GDRE_EXECUTABLE
 MAX_PAYLOAD = 64 * 1024 * 1024
+
+
+def tool_hashes():
+    """(GDRE file pins, token probe pin) for this platform."""
+    if windows_run.IS_WINDOWS:
+        return windows_run.pin('gdre_files'), windows_run.pin('token_probe_sha256')
+    return GDRE_HASHES, PROBE_SHA256
 
 # LocalTokenInspection is the pinned diagnostic build of the unchanged Godot
 # 4.4.1 tokenizer. It exposes the native token array, maps and Variant values.
+# The work folder is /work inside bubblewrap; on Windows KLF_WORK names the real folder.
 PROBE_SCRIPT = r'''extends SceneTree
 func _initialize() -> void:
+    var work: String = "/work"
+    if OS.has_environment("KLF_WORK"):
+        work = OS.get_environment("KLF_WORK")
     var probe = ClassDB.instantiate("LocalTokenInspection")
     if probe == null:
         printerr("PROBE_UNAVAILABLE")
         quit(2)
         return
     for name in OS.get_cmdline_user_args():
-        var path := "/work/" + name + ".gdc"
+        var path := work + "/" + name + ".gdc"
         var data := FileAccess.get_file_as_bytes(path)
         if data.size() < 12:
             printerr("PROBE_BAD_HEADER")
@@ -52,7 +72,7 @@ func _initialize() -> void:
             printerr("PROBE_DECOMPRESSION_FAILED")
             quit(2)
             return
-        var bytes_file := FileAccess.open("/work/" + name + ".payload", FileAccess.WRITE)
+        var bytes_file := FileAccess.open(work + "/" + name + ".payload", FileAccess.WRITE)
         if bytes_file == null:
             quit(2)
             return
@@ -67,7 +87,7 @@ func _initialize() -> void:
         for row in result.tokens:
             row["literal_bytes"] = var_to_bytes(row.literal).hex_encode()
             row["literal"] = str(row.literal)
-        var out := FileAccess.open("/work/" + name + ".json", FileAccess.WRITE)
+        var out := FileAccess.open(work + "/" + name + ".json", FileAccess.WRITE)
         if out == null:
             quit(2)
             return
@@ -137,16 +157,29 @@ def validate_gdc(data):
 
 
 def check_tools(gdre, probe):
-    if not shutil.which('bwrap'):
+    if not windows_run.IS_WINDOWS and not shutil.which('bwrap'):
         raise LocalizeError('bwrap is required')
-    for name, digest in GDRE_HASHES.items():
+    try:
+        gdre_hashes, probe_hash = tool_hashes()
+    except windows_run.PinError as exc:
+        raise LocalizeError(str(exc)) from exc
+    for name, digest in gdre_hashes.items():
         if not (gdre / name).is_file() or sha_file(gdre / name) != digest:
             raise LocalizeError('unsupported GDRE tool hash')
-    if not probe.is_file() or sha_file(probe) != PROBE_SHA256:
+    if not probe.is_file() or sha_file(probe) != probe_hash:
         raise LocalizeError('unsupported tokenizer probe hash')
 
 
 def run_isolated(work, gdre, probe, executable, args, phase):
+    if windows_run.IS_WINDOWS:
+        mounts = {'/gdre': gdre, '/engine/godot': probe, '/work': work}
+        try:
+            process = windows_run.run(executable, args, mounts, '/gdre' if executable == GDRE_VIRTUAL else '/work', 50)
+        except subprocess.TimeoutExpired as exc:
+            raise LocalizeError(phase + ' timed out') from exc
+        if process.returncode or 'ERROR:' in process.stdout or 'WARNING:' in process.stdout:
+            raise LocalizeError(phase + ' failed or logged an error/warning')
+        return
     command = [shutil.which('bwrap'), '--unshare-all', '--uid', '0', '--gid', '0', '--die-with-parent',
                '--clearenv', '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin',
                '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib', '/lib64', '--ro-bind', '/etc', '/etc',
@@ -156,7 +189,7 @@ def run_isolated(work, gdre, probe, executable, args, phase):
                '--setenv', 'HOME', '/private', '--setenv', 'XDG_DATA_HOME', '/private/data',
                '--setenv', 'XDG_CONFIG_HOME', '/private/config', '--setenv', 'XDG_CACHE_HOME', '/private/cache',
                '--setenv', 'LANG', 'C.UTF-8', '--setenv', 'PATH', '/usr/bin:/bin',
-               '--chdir', '/gdre' if executable == '/gdre/gdre_tools.x86_64' else '/work', executable, *args]
+               '--chdir', '/gdre' if executable == GDRE_VIRTUAL else '/work', executable, *args]
     try:
         process = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=50)
     except subprocess.TimeoutExpired as exc:
@@ -166,7 +199,7 @@ def run_isolated(work, gdre, probe, executable, args, phase):
 
 
 def compile_source(work, gdre, probe, name, directory):
-    run_isolated(work, gdre, probe, '/gdre/gdre_tools.x86_64',
+    run_isolated(work, gdre, probe, GDRE_VIRTUAL,
                  ['--headless', '--compile=/work/' + name + '.gd', '--bytecode=77af6ca',
                   '--output=/work/' + directory], 'compile')
     output = work / directory / (name + '.gdc')
@@ -180,15 +213,15 @@ def compile_source(work, gdre, probe, name, directory):
 def inspect(work, gdre, probe, names):
     project = work / 'probe-project'
     project.mkdir(exist_ok=True)
-    (project / 'project.godot').write_text('config_version=5\n[application]\nconfig/name="TokenInspection"\n')
-    (project / 'dump.gd').write_text(PROBE_SCRIPT)
+    (project / 'project.godot').write_text('config_version=5\n[application]\nconfig/name="TokenInspection"\n', encoding='utf-8')
+    (project / 'dump.gd').write_text(PROBE_SCRIPT, encoding='utf-8')
     run_isolated(work, gdre, probe, '/engine/godot',
                  ['--headless', '--path', '/work/probe-project', '--script', 'res://dump.gd', '--', *names],
                  'tokenizer')
     result = {}
     for name in names:
         raw = (work / (name + '.gdc')).read_bytes()
-        decoded = json.loads((work / (name + '.json')).read_text())
+        decoded = json.loads((work / (name + '.json')).read_text(encoding='utf-8'))
         payload = (work / (name + '.payload')).read_bytes()
         if decoded.get('error') != 0 or decoded.get('input_sha256') != sha(raw):
             raise LocalizeError('tokenizer source hash mismatch')
@@ -352,7 +385,7 @@ def apply(args):
     with tempfile.TemporaryDirectory(prefix='gdscript-display-') as temp:
         work = Path(temp)
         (work / 'original.gdc').write_bytes(data)
-        run_isolated(work, gdre, probe, '/gdre/gdre_tools.x86_64',
+        run_isolated(work, gdre, probe, GDRE_VIRTUAL,
                      ['--headless', '--decompile=/work/original.gdc', '--bytecode=77af6ca',
                       '--output=/work/decompiled'], 'decompile')
         restored = work / 'decompiled/original.gd'
@@ -397,8 +430,9 @@ def apply(args):
                   'selected_token_indices': sorted(c['token_index'] for c in plan['changes']),
                   'changed_constants': count, 'non_target_token_bytes_changed': 0,
                   'non_target_constant_bytes_changed': 0, 'line_column_map_bytes_changed': 0,
-                  'gdre_files_sha256': GDRE_HASHES, 'token_probe_sha256': PROBE_SHA256,
-                  'limitations': 'Display classification, game behavior, font and installation are not verified.'}
+                  'gdre_files_sha256': tool_hashes()[0], 'token_probe_sha256': tool_hashes()[1],
+                  'limitations': 'Display classification, game behavior, font and installation are not verified.'
+                                 + (' ' + windows_run.ISOLATION_LIMITATION if windows_run.IS_WINDOWS else '')}
         check_output_parent(output)
         output.mkdir()
         with (output / 'verification.json').open('x', encoding='utf-8') as stream:

@@ -1,50 +1,27 @@
-Funeral for the Sun 한글 패치 — Steam 빌드 26758003
+Funeral for the Sun 한글 패치 — Steam 빌드 27203392
 
 대상 및 지원 환경
-- Steam AppID 4088360, Steam 빌드 ID 26758003 원본 전용입니다.
-- Windows 11 / 기본 Windows PowerShell 5.1. 별도 프로그램 설치나 실행 중 다운로드가 필요하지 않습니다.
-- 파일 이름: funeral-for-the-sun-ko-26758003.zip
-- 실행 파일과 PCK의 SHA-256이 대상 원본과 다르면 설치를 거부합니다.
-- Windows 로컬 드라이브 경로를 사용하고, 설치 전 게임 드라이브에 여유 공간을 11GB 이상 확보하세요.
+- Steam 빌드 ID 27203392 (AppID 4088360) 전용입니다. 다른 빌드에는 설치되지 않습니다.
+- Windows 11 / 기본 Windows PowerShell 5.1 (별도 프로그램 설치 불필요).
+- Windows 로컬 드라이브 경로와 설치 전 게임 드라이브 여유 공간 11GB 이상이 필요합니다.
 
 이번 업데이트
-- 게임 업데이트(Steam 빌드 26758003)에 맞춘 패치입니다. 26732459 패치의 번역을 모두 이어받았습니다.
-- 이번 게임 업데이트에는 새로 추가되거나 바뀐 화면 문구가 없습니다.
-- 게임이 고친 가계도 초상 합치기 동작과 기본 전체 화면 설정에 맞춰, 해당 스크립트에 기존 한국어 표시를 다시 적용했습니다.
+- Steam 빌드 27203392 게임 업데이트에 맞춰 교정된 대사 7건(독재 종료 연도 ‘67→‘77 교정 포함)을 반영하고, 기존 세이브 호환용 키와 기존 번역을 모두 이어받았습니다.
 
 설치 방법
 1. 게임과 게임 파일을 바꿀 수 있는 프로그램을 종료합니다.
-2. 이전 한글패치가 있으면 이전 KoreanPatch/restore.cmd로 먼저 복구합니다.
-   이전 패치가 설치된 채 Steam 업데이트를 마쳤고 복구가 실패한다면,
-   Steam의 게임 파일 무결성 검사로 원본을 복원한 뒤 새 패치를 설치하세요.
-   이전 KoreanPatch 폴더와 새 폴더를 합치거나 이전 backup/state를 새 패치에 옮기지 마세요.
-3. ZIP의 KoreanPatch 폴더를 게임 설치 폴더 안에 넣습니다.
-   funeralforthesun.exe, funeralforthesun.pck와 KoreanPatch가 같은 위치에 있어야 합니다.
-4. KoreanPatch/install.cmd를 실행하고 경고를 확인한 뒤 진행합니다.
-   끝날 때까지 창을 닫거나 컴퓨터를 끄지 마세요.
-5. 게임을 실행합니다. 영어 표시를 한국어로 대체하므로 언어 선택은 필요하지 않습니다.
+2. 이전 패치가 설치되어 있다면 이전 KoreanPatch/restore.cmd로 먼저 복구하세요.
+   (업데이트 후 복구가 실패하면 Steam 파일 무결성 검사로 원본 복원 후 진행하세요.)
+3. ZIP 안의 KoreanPatch 폴더를 게임 설치 폴더(funeralforthesun.exe와 같은 위치)에 넣습니다.
+4. KoreanPatch/install.cmd를 실행하고 안내에 따라 진행합니다. 끝날 때까지 창을 닫거나 PC를 끄지 마세요.
+5. 게임을 실행합니다. 영어 표시를 한국어로 대체하므로 별도 언어 설정은 필요하지 않습니다.
 
-회색 창에서 멈추는 경우
-- HJ-PC 실기에서 기본 OpenGL·ANGLE 실행은 회색 창에 머물렀고 Vulkan 실행으로 메뉴와 초반 한글을 확인했습니다.
-- 같은 현상이 나타나면 Steam의 게임 속성 → 일반 → 시작 옵션에 아래 내용을 넣어 실행해 보세요.
+복구 및 주의 사항
+- 영어로 되돌리거나 게임 업데이트 전에는 게임 종료 후 KoreanPatch/restore.cmd를 실행하세요.
+  복구 전에 backup/state 폴더를 직접 지우지 마세요.
+- 회색 창에서 멈추는 경우 Steam 시작 옵션에 아래를 추가해 실행해 보세요.
   --rendering-method mobile --rendering-driver vulkan --windowed --resolution 1280x720
-- 이 옵션으로 1280×720 창 모드 표시를 확인했습니다. 다른 PC·그래픽 환경의 동작과 원인은 확정하지 않았습니다.
-
-복구 및 다음 게임 업데이트
-- 게임과 관련 프로그램을 종료한 뒤 KoreanPatch/restore.cmd를 실행하면 원본으로 복구됩니다.
-- 게임 업데이트 전에는 먼저 복구하고, 업데이트된 빌드에 맞는 패치를 사용하세요.
-- 복구가 끝나기 전에 backup/state를 직접 지우지 마세요.
-- 작업 중 중단되면 게임을 실행하지 말고 restore.cmd를 시도하세요.
-  복구할 수 없으면 Steam 파일 무결성 검사 또는 재설치로 원본을 복원하세요.
-
-확인 범위와 알려진 제한
-- 이번 빌드는 바뀐 스크립트 3개가 게임 원본을 정확히 재현하는 기준 위에 기존 한국어 수정만 다시 얹었는지 자동으로 확인했습니다.
-- 설치·복구 런타임은 이전 패치에서 Windows로 검증한 동일 파일을 사용합니다. 이번 빌드의 Windows 실기와 실제 게임 화면은 확인하지 않았습니다.
-- 전체 완주와 모든 기존 세이브 호환성은 확인하지 않았습니다.
-- 내부 정답·식별자·PageData와 저장 문구는 게임 원문을 유지하고, 화면에서만 번역합니다.
-  모든 기존 세이브의 호환성을 보장하는 것은 아닙니다.
-- 도입 진행 중 저장한 뒤 불러오면 검은 화면이 남는 현상이 과거 원본과 패치에서 관찰됐습니다.
-  도입을 마친 뒤 저장하세요.
+- 도입 진행 중 저장 후 불러올 때 검은 화면이 남는 현상이 원본에서도 관찰되었습니다. 도입을 마친 뒤 저장하세요.
 
 글꼴 고지
 한글 표시에는 Noto Sans CJK KR 폴백을 사용합니다.
@@ -125,9 +102,9 @@ permission.
 
 5) The Font Software, modified or unmodified, in part or in whole,
 must be distributed entirely under this license, and must not be
-distributed under any other license. The requirement for fonts to
-remain under this license does not apply to any document created using
-the Font Software.
+distributed under any other license. The requirement for fonts to remain
+under this license does not apply to any document created using the
+Font Software.
 
 TERMINATION
 This license becomes null and void if any of the above conditions are
